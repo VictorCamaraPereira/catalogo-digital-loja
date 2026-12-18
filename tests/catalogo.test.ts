@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  BAIRROS, LOJA, PRODUTOS, adicionarItem, buscarProduto, categorias,
+  BAIRROS, LOJA, PRODUTOS, adicionarItem, buscarProduto, categorias, criarProduto,
   definirQuantidade, desserializarCarrinho, economiaPromocoes, ehPromocao,
   filtrarProdutos, formatarBRL, linkWhatsApp, montarMensagemPedido,
   normalizarTexto, percentualDesconto, podeFecharPedido, quantidadeTotal,
@@ -248,5 +248,18 @@ describe("persistência do carrinho", () => {
       { produtoId: "pao-frances", quantidade: pao.estoque },
       { produtoId: "cafe-500g", quantidade: 2 },
     ]);
+  });
+});
+
+describe("regressões QA 18/12 (entradas quebradas)", () => {
+  it("quantidade fracionada/infinita não entra na cesta", () => {
+    expect(adicionarItem([], arroz, 1.5)).toEqual([{ produtoId: "arroz-5kg", quantidade: 1 }]);
+    expect(adicionarItem([], arroz, Number.POSITIVE_INFINITY)).toEqual([]);
+    expect(definirQuantidade([], arroz, 2.7)).toEqual([{ produtoId: "arroz-5kg", quantidade: 2 }]);
+    expect(definirQuantidade([{ produtoId: "arroz-5kg", quantidade: 1 }], arroz, Number.NaN)).toEqual([]);
+  });
+  it("preço/estoque gigantes são recusados (não viram Infinity)", () => {
+    expect(() => criarProduto({ nome: "Xis", categoria: "C", preco: 1e308, estoque: 1 }, [])).toThrow();
+    expect(() => criarProduto({ nome: "Xis", categoria: "C", preco: 10, estoque: 1e308 }, [])).toThrow();
   });
 });

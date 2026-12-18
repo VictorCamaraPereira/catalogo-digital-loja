@@ -130,7 +130,8 @@ export function buscarProduto(id: string, produtos: Produto[] = PRODUTOS): Produ
 // ---------- Carrinho ----------
 
 export function adicionarItem(carrinho: ItemCarrinho[], produto: Produto, quantidade = 1): ItemCarrinho[] {
-  if (produto.estoque <= 0 || quantidade <= 0) return carrinho;
+  quantidade = Math.floor(quantidade);
+  if (produto.estoque <= 0 || !Number.isFinite(quantidade) || quantidade <= 0) return carrinho;
   const existente = carrinho.find((i) => i.produtoId === produto.id);
   const novaQtd = Math.min((existente?.quantidade ?? 0) + quantidade, produto.estoque);
   if (existente) return carrinho.map((i) => (i.produtoId === produto.id ? { ...i, quantidade: novaQtd } : i));
@@ -138,7 +139,8 @@ export function adicionarItem(carrinho: ItemCarrinho[], produto: Produto, quanti
 }
 
 export function definirQuantidade(carrinho: ItemCarrinho[], produto: Produto, quantidade: number): ItemCarrinho[] {
-  if (quantidade <= 0) return carrinho.filter((i) => i.produtoId !== produto.id);
+  quantidade = Math.floor(quantidade);
+  if (!Number.isFinite(quantidade) || quantidade <= 0) return carrinho.filter((i) => i.produtoId !== produto.id);
   const qtd = Math.min(quantidade, produto.estoque);
   if (qtd <= 0) return carrinho.filter((i) => i.produtoId !== produto.id);
   if (carrinho.some((i) => i.produtoId === produto.id)) {
@@ -332,12 +334,15 @@ function slug(texto: string): string {
 /** Valida e cria produto do lojista, com id único dentro do catálogo dele. */
 export function criarProduto(dados: NovoProduto, existentes: Produto[]): Produto {
   const nome = dados.nome.trim();
-  if (nome.length < 2) throw new Error("Nome do produto precisa de pelo menos 2 letras.");
-  if (!dados.categoria.trim()) throw new Error("Escolhe uma categoria pro produto.");
-  if (!Number.isFinite(dados.preco) || dados.preco <= 0)
-    throw new Error("Preço precisa ser maior que zero.");
-  if (!Number.isFinite(dados.estoque) || dados.estoque < 0)
-    throw new Error("Estoque não pode ser negativo.");
+  if (nome.length < 2 || nome.length > 80) throw new Error("Nome do produto precisa de 2 a 80 letras.");
+  if (!dados.categoria.trim() || dados.categoria.trim().length > 40) throw new Error("Escolhe uma categoria pro produto (máx. 40 letras).");
+  if ((dados.descricao?.trim().length ?? 0) > 160) throw new Error("Descrição longa demais (máx. 160 letras).");
+  // Teto de sanidade: sem ele, preço gigante estoura o arredondamento
+  // (Math.round(1e308 * 100) vira Infinity) e o total da cesta quebra.
+  if (!Number.isFinite(dados.preco) || dados.preco <= 0 || dados.preco > 1_000_000)
+    throw new Error("Preço precisa ser maior que zero (e até R$ 1.000.000).");
+  if (!Number.isFinite(dados.estoque) || dados.estoque < 0 || dados.estoque > 1_000_000)
+    throw new Error("Estoque precisa ficar entre 0 e 1.000.000.");
   const base = slug(nome);
   let id = base;
   let n = 2;

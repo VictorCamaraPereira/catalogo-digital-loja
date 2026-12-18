@@ -1,26 +1,88 @@
-// Conta do lojista — local, sem servidor e sem serviço pago (Next só no front).
-// Senha nunca em texto puro: PBKDF2-HMAC-SHA256 (WebCrypto) com salt por conta.
-// Cada lojista tem catálogo, cesta e favoritos em chaves próprias do
-// localStorage (catalogo:u:<id>:...): a vitrine de um não aparece na do outro.
-//
-// Limitação honesta: auth local de portfólio — quem acessa o navegador lê o
-// localStorage. Produção de verdade pede backend (igual ao chat-tempo-real).
+// Conta do lojista — agora no servidor (banco em Blob privado),
+// sincronizando catálogo/cesta/favoritos entre aparelhos.
+// Cliente da API do banco (Blob privado no servidor — ver api/banco.ts
+// ou lib/banco.ts). Conta, sessão e dados por conta moram no servidor
+// e sincronizam entre aparelhos; o navegador só guarda o cookie
+// HttpOnly da sessão (nem o JS lê) e, no máximo, preferência/rascunho
+// no localStorage.
+
+export interface RespostaApi<T> {
+  ok: boolean;
+  status: number;
+  corpo: T & { erros?: string[] };
+}
+
+export async function chamarApi<T>(
+  rota: string,
+  metodo: string,
+  corpo?: unknown,
+): Promise<RespostaApi<T>> {
+  const resposta = await fetch(`/api/${rota}`, {
+    method: metodo,
+    credentials: "same-origin",
+    headers: corpo === undefined ? undefined : { "Content-Type": "application/json" },
+    body: corpo === undefined ? undefined : JSON.stringify(corpo),
+  });
+  let dados: T & { erros?: string[] };
+  try {
+    dados = (await resposta.json()) as T & { erros?: string[] };
+  } catch {
+    dados = { erros: ["Resposta estranha do servidor. Tenta de novo, mano."] } as T & { erros?: string[] };
+  }
+  return { ok: resposta.ok, status: resposta.status, corpo: dados };
+}
+
+const ERRO_REDE = "Sem conexão com o servidor. Confere a internet e tenta de novo, mano.";
+
+/** Dados da conta logada no banco (null = conta nova, ainda sem dados). */
+export async function buscarDados<T>(): Promise<T | null> {
+  const { ok, corpo } = await chamarApi<{ dados: T | null }>("dados", "GET");
+  if (!ok) throw new Error(corpo.erros?.[0] ?? ERRO_REDE);
+  return corpo.dados;
+}
+
+/** Grava os dados da conta logada no banco (sincroniza entre aparelhos). */
+export async function salvarDadosRemotos(dados: unknown): Promise<void> {
+  const { ok, corpo } = await chamarApi<{ ok: boolean }>("dados", "PUT", { dados });
+  if (!ok) throw new Error(corpo.erros?.[0] ?? ERRO_REDE);
+}
+
+// Salvamento com debounce: digitar/mexer não vira uma gravação por
+// tecla; flushSalvarDados() garante o envio antes de sair da conta.
+let timerSalvar: ReturnType<typeof setTimeout> | null = null;
+let dadosPendentes: unknown;
+let temPendente = false;
+let ultimoErroSalvar: Error | null = null;
+
+export function agendarSalvarDados(dados: unknown): void {
+  dadosPendentes = dados;
+  temPendente = true;
+  if (timerSalvar) clearTimeout(timerSalvar);
+  timerSalvar = setTimeout(() => { void flushSalvarDados().catch(() => {}); }, 600);
+}
+
+export async function flushSalvarDados(): Promise<void> {
+  if (timerSalvar) { clearTimeout(timerSalvar); timerSalvar = null; }
+  if (!temPendente) {
+    if (ultimoErroSalvar) { const e = ultimoErroSalvar; ultimoErroSalvar = null; throw e; }
+    return;
+  }
+  const dados = dadosPendentes;
+  temPendente = false;
+  dadosPendentes = undefined;
+  try {
+    await salvarDadosRemotos(dados);
+    ultimoErroSalvar = null;
+  } catch (e) {
+    ultimoErroSalvar = e instanceof Error ? e : new Error(ERRO_REDE);
+    throw ultimoErroSalvar;
+  }
+}
 
 export interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
   removeItem(key: string): void;
-}
-
-export interface ContaLojista {
-  id: string;
-  nome: string;
-  email: string;
-  nomeLoja: string;
-  salt: string; // hex
-  hash: string; // hex (PBKDF2) — a senha nunca é persistida
-  iterations: number;
-  criadoEm: string;
 }
 
 export interface LojistaPublico {
@@ -30,59 +92,17 @@ export interface LojistaPublico {
   nomeLoja: string;
 }
 
-interface Sessao {
-  token: string;
-  userId: string;
-  expiraEm: number;
-}
-
 export class AuthError extends Error {}
 
-const CONTAS_KEY = "catalogo:contas";
-const SESSAO_KEY = "catalogo:sessao";
-export const ITERATIONS = 100_000;
-export const SESSAO_DIAS = 7;
 /** chaves antigas (antes das contas) — migradas pro primeiro lojista que entrar */
 export const LEGACY_KEYS = {
   carrinho: "catalogo-boa-praca-carrinho",
   favoritos: "catalogo-boa-praca-favoritos",
 } as const;
 
-/** Chave isolada por lojista, ex.: catalogo:u:<id>:produtos */
+/** Chave legada (pré-banco) por lojista, ex.: catalogo:u:<id>:produtos */
 export function chaveUsuario(userId: string, sufixo: string): string {
   return `catalogo:u:${userId}:${sufixo}`;
-}
-
-function bytesParaHex(bytes: Uint8Array): string {
-  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-function hexParaBytes(hex: string): Uint8Array {
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  return out;
-}
-
-function aleatorioHex(bytes: number): string {
-  return bytesParaHex(crypto.getRandomValues(new Uint8Array(bytes)));
-}
-
-async function derivarHash(senha: string, saltHex: string, iterations: number): Promise<string> {
-  const material = await crypto.subtle.importKey(
-    "raw", new TextEncoder().encode(senha), "PBKDF2", false, ["deriveBits"],
-  );
-  const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", hash: "SHA-256", salt: hexParaBytes(saltHex) as BufferSource, iterations },
-    material, 256,
-  );
-  return bytesParaHex(new Uint8Array(bits));
-}
-
-export function comparacaoSegura(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
 }
 
 export function normalizarEmail(raw: string): string {
@@ -97,102 +117,94 @@ export function validarCadastro(nome: string, email: string, senha: string, nome
   if (nomeLoja.trim().length < 2) throw new AuthError("Qual o nome da tua loja? (pelo menos 2 letras)");
 }
 
-function lerContas(storage: StorageLike): ContaLojista[] {
+async function pedirConta(rota: string, corpo: unknown): Promise<LojistaPublico> {
+  let resposta;
   try {
-    const raw = storage.getItem(CONTAS_KEY);
-    const dados = raw ? (JSON.parse(raw) as unknown) : [];
-    return Array.isArray(dados) ? (dados as ContaLojista[]) : [];
+    resposta = await chamarApi<{ usuario: LojistaPublico }>(rota, "POST", corpo);
   } catch {
-    return [];
+    throw new AuthError("Sem conexão com o servidor. Confere a internet e tenta de novo, mano.");
   }
+  if (!resposta.ok) throw new AuthError(resposta.corpo.erros?.[0] ?? "Não deu pra entrar.");
+  return resposta.corpo.usuario;
 }
 
-function publico(conta: ContaLojista): LojistaPublico {
-  return { id: conta.id, nome: conta.nome, email: conta.email, nomeLoja: conta.nomeLoja };
-}
-
-function abrirSessao(storage: StorageLike, userId: string): void {
-  const sessao: Sessao = {
-    token: aleatorioHex(32),
-    userId,
-    expiraEm: Date.now() + SESSAO_DIAS * 24 * 60 * 60 * 1000,
-  };
-  storage.setItem(SESSAO_KEY, JSON.stringify(sessao));
-}
-
-/** Cesta/favoritos antigos (sem conta) vão pro primeiro lojista; depois somem. */
-export function migrarDadosLegados(storage: StorageLike, userId: string): boolean {
-  let migrou = false;
-  for (const [sufixo, chaveAntiga] of Object.entries(LEGACY_KEYS)) {
-    const antigo = storage.getItem(chaveAntiga);
-    if (antigo === null) continue;
-    const destino = chaveUsuario(userId, sufixo);
-    if (storage.getItem(destino) === null) {
-      storage.setItem(destino, antigo);
-      migrou = true;
-    }
-    storage.removeItem(chaveAntiga);
-  }
-  return migrou;
-}
-
-export async function criarConta(
-  storage: StorageLike,
-  dados: { nome: string; email: string; senha: string; nomeLoja: string },
-  iterations = ITERATIONS,
-): Promise<LojistaPublico> {
+/** Cria a conta do lojista no servidor e já entra logado. */
+export async function criarConta(dados: {
+  nome: string;
+  email: string;
+  senha: string;
+  nomeLoja: string;
+}): Promise<LojistaPublico> {
   validarCadastro(dados.nome, dados.email, dados.senha, dados.nomeLoja);
-  const email = normalizarEmail(dados.email);
-  const contas = lerContas(storage);
-  if (contas.some((c) => c.email === email))
-    throw new AuthError("Já tem conta com esse e-mail. Faz login, vizinho(a).");
-  const salt = aleatorioHex(16);
-  const conta: ContaLojista = {
-    id: aleatorioHex(8),
+  return pedirConta("auth/cadastro", {
     nome: dados.nome.trim(),
-    email,
+    email: normalizarEmail(dados.email),
+    senha: dados.senha,
     nomeLoja: dados.nomeLoja.trim(),
-    salt,
-    hash: await derivarHash(dados.senha, salt, iterations),
-    iterations,
-    criadoEm: new Date().toISOString(),
-  };
-  contas.push(conta);
-  storage.setItem(CONTAS_KEY, JSON.stringify(contas));
-  migrarDadosLegados(storage, conta.id);
-  abrirSessao(storage, conta.id);
-  return publico(conta);
+  });
 }
 
-export async function login(
-  storage: StorageLike,
-  dados: { email: string; senha: string },
-): Promise<LojistaPublico> {
-  const conta = lerContas(storage).find((c) => c.email === normalizarEmail(dados.email));
-  if (!conta) throw new AuthError("E-mail ou senha não conferem.");
-  const hash = await derivarHash(dados.senha, conta.salt, conta.iterations);
-  if (!comparacaoSegura(hash, conta.hash)) throw new AuthError("E-mail ou senha não conferem.");
-  migrarDadosLegados(storage, conta.id);
-  abrirSessao(storage, conta.id);
-  return publico(conta);
+/** Login no servidor. Erro genérico: não entrega se o e-mail existe. */
+export async function login(dados: { email: string; senha: string }): Promise<LojistaPublico> {
+  return pedirConta("auth/login", { email: normalizarEmail(dados.email), senha: dados.senha });
 }
 
-export function logout(storage: StorageLike): void {
-  storage.removeItem(SESSAO_KEY);
+/** Encerra a sessão no servidor (catálogo continua guardado na conta). */
+export async function logout(): Promise<void> {
+  try { await chamarApi("auth/sair", "POST", {}); } catch { /* sessão expira sozinha */ }
 }
 
-export function sessaoAtual(storage: StorageLike, agora = Date.now()): LojistaPublico | null {
+/** Lojista da sessão vigente (cookie conferido no servidor), ou null. */
+export async function sessaoAtual(): Promise<LojistaPublico | null> {
   try {
-    const raw = storage.getItem(SESSAO_KEY);
-    if (!raw) return null;
-    const sessao = JSON.parse(raw) as Sessao;
-    if (!sessao.token || sessao.expiraEm <= agora) {
-      storage.removeItem(SESSAO_KEY);
-      return null;
-    }
-    const conta = lerContas(storage).find((c) => c.id === sessao.userId);
-    return conta ? publico(conta) : null;
+    const { ok, corpo } = await chamarApi<{ usuario: LojistaPublico | null }>("auth/eu", "GET");
+    return ok ? corpo.usuario : null;
   } catch {
     return null;
+  }
+}
+
+export interface DadosLegadosCatalogo {
+  produtos: string | null;
+  carrinho: string | null;
+  favoritos: string | null;
+}
+
+/**
+ * Migração do aparelho: dados legados (localStorage, pré-banco) da
+ * conta com este e-mail, pra subir pro banco na primeira entrada.
+ * Apaga as chaves legadas de contas/sessão/dados depois de coletar.
+ */
+export function coletarDadosLegados(storage: StorageLike, email: string): DadosLegadosCatalogo {
+  const vazio: DadosLegadosCatalogo = { produtos: null, carrinho: null, favoritos: null };
+  try {
+    const bruto = storage.getItem("catalogo:contas");
+    const contas = bruto ? (JSON.parse(bruto) as unknown) : [];
+    let achados = vazio;
+    if (Array.isArray(contas)) {
+      for (const c of contas as { id?: unknown; email?: unknown }[]) {
+        if (typeof c?.id !== "string") continue;
+        if (typeof c.email === "string" && normalizarEmail(c.email) === normalizarEmail(email)) {
+          achados = {
+            produtos: storage.getItem(chaveUsuario(c.id, "produtos")),
+            carrinho: storage.getItem(chaveUsuario(c.id, "carrinho")),
+            favoritos: storage.getItem(chaveUsuario(c.id, "favoritos")),
+          };
+        }
+        for (const sufixo of ["produtos", "carrinho", "favoritos"]) {
+          storage.removeItem(chaveUsuario(c.id, sufixo));
+        }
+      }
+    }
+    storage.removeItem("catalogo:contas");
+    storage.removeItem("catalogo:sessao");
+    // Pré-contas: cesta/favoritos soltos migram pra quem entrar primeiro.
+    if (!achados.carrinho) achados.carrinho = storage.getItem(LEGACY_KEYS.carrinho);
+    if (!achados.favoritos) achados.favoritos = storage.getItem(LEGACY_KEYS.favoritos);
+    storage.removeItem(LEGACY_KEYS.carrinho);
+    storage.removeItem(LEGACY_KEYS.favoritos);
+    return achados;
+  } catch {
+    return vazio;
   }
 }

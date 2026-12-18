@@ -10,7 +10,8 @@ import {
   type DadosCliente, type ItemCarrinho, type Ordenacao, type Produto,
 } from "@/lib/catalogo";
 import {
-  AuthError, chaveUsuario, criarConta, login, logout, sessaoAtual,
+  AuthError, agendarSalvarDados, buscarDados, coletarDadosLegados,
+  criarConta, flushSalvarDados, login, logout, sessaoAtual,
   type LojistaPublico,
 } from "@/lib/auth";
 
@@ -18,8 +19,9 @@ export default function Pagina() {
   const [lojista, setLojista] = useState<LojistaPublico | null>(null);
   const [conferiuSessao, setConferiuSessao] = useState(false);
   useEffect(() => {
-    setLojista(sessaoAtual(localStorage));
-    setConferiuSessao(true);
+    sessaoAtual()
+      .then((l) => { if (l) setLojista(l); })
+      .finally(() => setConferiuSessao(true));
   }, []);
   if (!conferiuSessao) return <main><p className="carregando">Abrindo a loja… 🛒</p></main>;
   if (!lojista) return <TelaConta onEntrar={setLojista} />;
@@ -27,7 +29,7 @@ export default function Pagina() {
     <Vitrine
       key={lojista.id}
       lojista={lojista}
-      onSair={() => { logout(localStorage); setLojista(null); }}
+      onSair={() => { void (async () => { try { await flushSalvarDados(); } catch { /* sai mesmo assim */ } await logout(); setLojista(null); })(); }}
     />
   );
 }
@@ -47,8 +49,8 @@ function TelaConta({ onEntrar }: { onEntrar: (l: LojistaPublico) => void }) {
     setEnviando(true);
     try {
       onEntrar(modo === "criar"
-        ? await criarConta(localStorage, { nome, email, senha, nomeLoja })
-        : await login(localStorage, { email, senha }));
+        ? await criarConta({ nome, email, senha, nomeLoja })
+        : await login({ email, senha }));
     } catch (err) {
       setErro(err instanceof AuthError ? err.message : "Deu ruim aqui, tenta de novo.");
     } finally {
@@ -98,19 +100,22 @@ function TelaConta({ onEntrar }: { onEntrar: (l: LojistaPublico) => void }) {
         <button type="submit" className="botao-adicionar" disabled={enviando}>
           {enviando ? "Um segundinho…" : modo === "criar" ? "Criar minha conta de lojista" : "Entrar na minha loja"}
         </button>
-        <p className="nota-demo">🔒 Senha guardada só como hash (PBKDF2 com salt) neste navegador. Teu catálogo, cesta e favoritos ficam isolados na tua conta.</p>
+        <p className="nota-demo">🔒 Conta no servidor: senha só como hash com salt, e teu catálogo, cesta e favoritos sincronizam entre celular e PC, isolados na tua conta.</p>
       </form>
       <footer>
-        <p>Catálogo digital de demonstração (Next.js + TypeScript) · contas e catálogos por lojista, só neste navegador.</p>
+        <p>Catálogo digital de demonstração (Next.js + TypeScript) · contas e catálogos por lojista, sincronizados entre aparelhos.</p>
       </footer>
     </main>
   );
 }
 
+interface DadosCatalogo {
+  produtos: Produto[];
+  carrinho: string; // serializado (mesmo formato de antes)
+  favoritos: string[];
+}
+
 function Vitrine({ lojista, onSair }: { lojista: LojistaPublico; onSair: () => void }) {
-  const CHAVE_PRODUTOS = chaveUsuario(lojista.id, "produtos");
-  const CHAVE_CARRINHO = chaveUsuario(lojista.id, "carrinho");
-  const CHAVE_FAVORITOS = chaveUsuario(lojista.id, "favoritos");
   const [produtos, setProdutos] = useState<Produto[]>([]);
   const [carregou, setCarregou] = useState(false);
   const [busca, setBusca] = useState("");
@@ -129,22 +134,46 @@ function Vitrine({ lojista, onSair }: { lojista: LojistaPublico; onSair: () => v
   const [novo, setNovo] = useState({ nome: "", categoria: "Mercearia", preco: "", estoque: "10", emoji: "🛒", descricao: "" });
   const [avisoPainel, setAvisoPainel] = useState("");
 
+  // Carrega catálogo/cesta/favoritos da conta do banco; conta nova
+  // começa com o catálogo de exemplo, e dados legados deste aparelho
+  // (localStorage, pré-banco) sobem pro banco na primeira entrada.
   useEffect(() => {
-    let catalogo: Produto[];
-    try {
-      const salvo = JSON.parse(localStorage.getItem(CHAVE_PRODUTOS) ?? "null") as Produto[] | null;
-      catalogo = Array.isArray(salvo) && salvo.length > 0 ? salvo : clonarCatalogoInicial();
-    } catch { catalogo = clonarCatalogoInicial(); }
-    setProdutos(catalogo);
-    setCarrinho(desserializarCarrinho(localStorage.getItem(CHAVE_CARRINHO), catalogo));
-    try { setFavoritos(JSON.parse(localStorage.getItem(CHAVE_FAVORITOS) ?? "[]") as string[]); } catch { setFavoritos([]); }
-    setCarregou(true);
+    let cancelado = false;
+    (async () => {
+      const legado = coletarDadosLegados(localStorage, lojista.email);
+      let remoto: DadosCatalogo | null = null;
+      try { remoto = await buscarDados<DadosCatalogo>(); } catch { remoto = null; }
+      if (cancelado) return;
+      const salvoProdutos: unknown = remoto?.produtos
+        ?? (legado.produtos ? JSON.parse(legado.produtos) as unknown : null);
+      // Array salvo vale mesmo vazio: se o lojista apagou tudo, o
+      // catálogo de exemplo NÃO ressuscita no próximo login. Item
+      // quebrado é descartado em vez de quebrar a vitrine.
+      const catalogo: Produto[] = Array.isArray(salvoProdutos)
+        ? salvoProdutos.filter((x): x is Produto =>
+            typeof x === "object" && x !== null &&
+            typeof (x as Produto).id === "string" && typeof (x as Produto).nome === "string" &&
+            typeof (x as Produto).categoria === "string" &&
+            Number.isFinite((x as Produto).preco) && Number.isFinite((x as Produto).estoque) &&
+            Number.isFinite((x as Produto).avaliacao))
+        : clonarCatalogoInicial();
+      setProdutos(catalogo);
+      setCarrinho(desserializarCarrinho(remoto?.carrinho ?? legado.carrinho, catalogo));
+      const fav: unknown = remoto?.favoritos
+        ?? (legado.favoritos ? JSON.parse(legado.favoritos) as unknown : []);
+      setFavoritos(Array.isArray(fav) ? fav.filter((f): f is string => typeof f === "string") : []);
+      setCarregou(true);
+    })().catch(() => { if (!cancelado) { setProdutos(clonarCatalogoInicial()); setCarregou(true); } });
+    return () => { cancelado = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => { if (carregou) localStorage.setItem(CHAVE_PRODUTOS, JSON.stringify(produtos)); }, [produtos, carregou, CHAVE_PRODUTOS]);
-  useEffect(() => { if (carregou) localStorage.setItem(CHAVE_CARRINHO, serializarCarrinho(carrinho)); }, [carrinho, carregou, CHAVE_CARRINHO]);
-  useEffect(() => { if (carregou) localStorage.setItem(CHAVE_FAVORITOS, JSON.stringify(favoritos)); }, [favoritos, carregou, CHAVE_FAVORITOS]);
+  // Toda mudança salva no banco (debounce) — sincroniza entre aparelhos.
+  useEffect(() => {
+    if (!carregou) return;
+    const dados: DadosCatalogo = { produtos, carrinho: serializarCarrinho(carrinho), favoritos };
+    agendarSalvarDados(dados);
+  }, [produtos, carrinho, favoritos, carregou]);
 
   const produtosVisiveis = useMemo(
     () => filtrarProdutos(produtos, { busca, categoria, somentePromocoes, somenteFavoritos, favoritos, ordenacao }),
@@ -277,7 +306,10 @@ function Vitrine({ lojista, onSair }: { lojista: LojistaPublico; onSair: () => v
               try {
                 const produto = criarProduto({
                   nome: novo.nome, categoria: novo.categoria,
-                  preco: Number(novo.preco.replace(",", ".")),
+                  // "1.234,56" (milhar + vírgula) e "9,90" e "9.90" valem.
+                  preco: Number(novo.preco.trim().includes(",")
+                    ? novo.preco.trim().replace(/\./g, "").replace(",", ".")
+                    : novo.preco.trim()),
                   estoque: Number(novo.estoque), emoji: novo.emoji, descricao: novo.descricao,
                 }, produtos);
                 setProdutos((atual) => [produto, ...atual]);

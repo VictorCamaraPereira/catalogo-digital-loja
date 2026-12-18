@@ -200,3 +200,6 @@ footer { text-align: center; padding: 1.5rem 1rem 2.5rem; color: var(--tinta-sua
   border-radius: 999px; padding: 0.1rem 0.7rem; font-weight: 700; font-size: 0.85rem;
 }
 .painel-acoes button.remover { border-color: var(--tijolo); background: #fbe9e6; color: var(--tijolo); }
+
+/* iOS dá zoom automático em campo com fonte < 16px: no mobile, 16px. */
+@media (max-width: 900px) { input, select, textarea { font-size: 16px; } }
