@@ -1,0 +1,202 @@
+/* Identidade: vitrine de loja de bairro — papel kraft, vermelho tijolo,
+   verde folha, amarelo etiqueta de preço, letreiro serifado pintado. */
+:root {
+  --kraft: #f3e7cf;
+  --papel: #fffaf0;
+  --tijolo: #b23a2e;
+  --tijolo-escuro: #8c2b21;
+  --folha: #2e6b3e;
+  --folha-claro: #e3efdd;
+  --etiqueta: #ffc93c;
+  --tinta: #33241a;
+  --tinta-suave: #7a6353;
+  --borda: #e0cda6;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; color: var(--tinta);
+  font-family: Georgia, "Times New Roman", serif;
+  background:
+    repeating-linear-gradient(0deg, transparent, transparent 34px, rgba(178, 58, 46, 0.045) 35px),
+    var(--kraft);
+}
+button, input, select { font: inherit; }
+button { cursor: pointer; }
+
+.faixa-topo {
+  display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
+  background: var(--folha); color: #fff8e7; padding: 0.45rem 1.25rem;
+  font-size: 0.9rem; letter-spacing: 0.02em;
+}
+.letreiro {
+  background: linear-gradient(180deg, #c44536, var(--tijolo) 55%, var(--tijolo-escuro));
+  color: #fff6e0; text-align: center; padding: 2rem 1rem 1.6rem;
+  border-bottom: 6px dashed var(--etiqueta);
+  box-shadow: 0 4px 14px rgba(51, 36, 26, 0.25);
+}
+.letreiro-desde { margin: 0; letter-spacing: 0.35em; font-size: 0.72rem; color: var(--etiqueta); }
+.letreiro h1 {
+  margin: 0.3rem 0 0.1rem; font-size: clamp(2.2rem, 6vw, 3.6rem); line-height: 1.05;
+  text-shadow: 2px 3px 0 rgba(0, 0, 0, 0.28); font-weight: 800;
+}
+.letreiro-slogan { margin: 0.2rem 0; font-style: italic; font-size: 1.15rem; }
+.letreiro-info { margin: 0.4rem 0 0; font-size: 0.92rem; opacity: 0.92; }
+
+.conteudo {
+  display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 1.5rem;
+  max-width: 1240px; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; align-items: start;
+}
+.controles { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center; }
+.busca {
+  flex: 1 1 260px; padding: 0.7rem 1rem; border: 2px solid var(--borda);
+  border-radius: 999px; background: var(--papel); color: var(--tinta);
+}
+.controles select, .fechamento select, .fechamento input, .cupom input {
+  padding: 0.65rem 0.8rem; border: 2px solid var(--borda); border-radius: 10px;
+  background: var(--papel); color: var(--tinta);
+}
+.interruptor { display: inline-flex; gap: 0.4rem; align-items: center; font-size: 0.95rem; }
+.categorias { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 1rem 0 0.25rem; }
+.categoria {
+  border: 2px solid var(--folha); background: transparent; color: var(--folha);
+  border-radius: 999px; padding: 0.35rem 0.95rem; font-weight: 700;
+}
+.categoria.ativa { background: var(--folha); color: #fff8e7; }
+.resultado-contagem { color: var(--tinta-suave); font-style: italic; margin: 0.6rem 0; }
+.vazio {
+  background: var(--papel); border: 2px dashed var(--borda); border-radius: 14px;
+  padding: 2.5rem; text-align: center; font-size: 1.1rem;
+}
+.grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 1rem; }
+.produto {
+  position: relative; background: var(--papel); border: 2px solid var(--borda);
+  border-radius: 14px; padding: 1.1rem 1rem 1rem; display: flex; flex-direction: column; gap: 0.3rem;
+  box-shadow: 0 2px 0 var(--borda);
+}
+.produto.esgotado { opacity: 0.62; }
+.etiqueta-promo {
+  position: absolute; top: 0.7rem; left: -0.4rem; background: var(--etiqueta); color: #5c3d00;
+  font-weight: 800; padding: 0.15rem 0.6rem; transform: rotate(-6deg);
+  border-radius: 3px; box-shadow: 0 2px 5px rgba(51, 36, 26, 0.3); z-index: 1;
+}
+.favorito { position: absolute; top: 0.55rem; right: 0.55rem; border: 0; background: transparent; font-size: 1.15rem; }
+.produto-emoji { font-size: 2.9rem; text-align: center; padding: 0.4rem 0 0.1rem; }
+.produto-categoria {
+  margin: 0; text-transform: uppercase; letter-spacing: 0.14em; font-size: 0.68rem;
+  color: var(--folha); font-weight: 700; text-align: center;
+}
+.produto h2 { margin: 0; font-size: 1.05rem; text-align: center; line-height: 1.25; }
+.produto-descricao { margin: 0; text-align: center; color: var(--tinta-suave); font-style: italic; font-size: 0.92rem; flex: 1; }
+.produto-avaliacao { margin: 0; text-align: center; font-size: 0.85rem; color: #b07d10; }
+.produto-preco { text-align: center; margin: 0.35rem 0 0.6rem; }
+.produto-preco s { color: var(--tinta-suave); margin-right: 0.45rem; }
+.produto-preco strong { font-size: 1.45rem; color: var(--tijolo); }
+.produto-preco span { color: var(--tinta-suave); font-size: 0.88rem; }
+.botao-adicionar {
+  border: 0; border-radius: 999px; padding: 0.65rem 1rem; font-weight: 800;
+  background: var(--folha); color: #fff8e7; width: 100%;
+}
+.botao-adicionar:hover:not(:disabled) { background: #245631; }
+.botao-adicionar:disabled { background: #b9a888; cursor: not-allowed; }
+.stepper {
+  display: flex; align-items: center; justify-content: space-between;
+  border: 2px solid var(--folha); border-radius: 999px; overflow: hidden;
+}
+.stepper button { border: 0; background: var(--folha-claro); width: 44px; padding: 0.55rem 0; font-size: 1.15rem; font-weight: 800; color: var(--folha); }
+.stepper span { font-weight: 800; font-size: 1.05rem; }
+
+.cesta {
+  position: sticky; top: 1rem; background: var(--papel);
+  border: 2px solid var(--borda); border-radius: 6px 6px 14px 14px; padding: 1.2rem;
+  box-shadow: 0 6px 18px rgba(51, 36, 26, 0.14);
+  background-image: repeating-linear-gradient(0deg, transparent, transparent 27px, rgba(224, 205, 166, 0.35) 28px);
+}
+.cesta h2 { margin: 0 0 0.8rem; border-bottom: 2px dashed var(--borda); padding-bottom: 0.6rem; }
+.cesta-vazia { font-style: italic; color: var(--tinta-suave); }
+.cesta-itens { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.55rem; }
+.cesta-itens li { display: grid; grid-template-columns: 1fr auto; gap: 0.15rem 0.6rem; font-size: 0.94rem; }
+.cesta-item-nome { grid-column: 1 / -1; }
+.cesta-item-controles { display: inline-flex; gap: 0.45rem; align-items: center; font-weight: 700; }
+.cesta-item-controles button {
+  border: 1.5px solid var(--folha); background: var(--folha-claro); color: var(--folha);
+  border-radius: 50%; width: 26px; height: 26px; line-height: 1; font-weight: 800;
+}
+.cesta-item-controles .remover { border-color: var(--tijolo); background: #fbe9e6; color: var(--tijolo); }
+.frete-dica, .economia { font-size: 0.92rem; margin: 0.7rem 0 0; }
+.frete-dica.gratis, .economia { color: var(--folha); font-weight: 700; }
+.cupom { display: flex; gap: 0.5rem; margin-top: 0.9rem; }
+.cupom input { flex: 1; text-transform: uppercase; }
+.cupom button { border: 2px dashed var(--tijolo); background: transparent; color: var(--tijolo); border-radius: 10px; padding: 0 1rem; font-weight: 800; }
+.aviso-cupom { font-size: 0.9rem; font-style: italic; margin: 0.4rem 0 0; }
+.resumo { border-top: 2px dashed var(--borda); margin-top: 1rem; padding-top: 0.7rem; }
+.resumo p { display: flex; justify-content: space-between; margin: 0.3rem 0; }
+.resumo .desconto { color: var(--folha); font-weight: 700; }
+.resumo .total { font-size: 1.3rem; font-weight: 800; color: var(--tijolo); border-top: 1px solid var(--borda); padding-top: 0.5rem; }
+.fechamento { display: grid; gap: 0.7rem; margin-top: 1rem; }
+.fechamento label { display: grid; gap: 0.3rem; font-size: 0.92rem; font-weight: 700; }
+.erros { margin: 0; padding: 0.7rem 0.7rem 0.7rem 1.6rem; background: #fbe9e6; border: 1.5px solid var(--tijolo); border-radius: 10px; color: var(--tijolo-escuro); font-size: 0.92rem; }
+.botao-whatsapp {
+  border: 0; border-radius: 999px; padding: 0.9rem 1rem; font-size: 1.08rem; font-weight: 800;
+  background: #1faa55; color: #fff; box-shadow: 0 4px 0 #157a3c;
+}
+.botao-whatsapp:active { transform: translateY(2px); box-shadow: 0 2px 0 #157a3c; }
+.nota-demo { font-size: 0.8rem; color: var(--tinta-suave); font-style: italic; margin: 0; text-align: center; }
+.botao-cesta-mobile { display: none; }
+footer { text-align: center; padding: 1.5rem 1rem 2.5rem; color: var(--tinta-suave); font-style: italic; }
+
+@media (max-width: 900px) {
+  .conteudo { grid-template-columns: 1fr; padding-bottom: 6rem; }
+  .cesta { position: static; display: none; }
+  .cesta.aberta { display: block; }
+  .botao-cesta-mobile {
+    display: block; position: fixed; left: 1rem; right: 1rem; bottom: 1rem; z-index: 5;
+    border: 0; border-radius: 999px; padding: 0.95rem; font-weight: 800; font-size: 1.02rem;
+    background: var(--tijolo); color: #fff6e0; box-shadow: 0 8px 20px rgba(51, 36, 26, 0.35);
+  }
+  .faixa-horario { display: none; }
+}
+
+/* ---------- Conta do lojista + painel (mesma identidade kraft/tijolo) ---------- */
+.carregando { text-align: center; padding: 3rem 1rem; font-style: italic; color: var(--tinta-suave); }
+.conta-card {
+  max-width: 460px; margin: 1.8rem auto 0; background: var(--papel);
+  border: 2px solid var(--borda); border-radius: 14px; padding: 1.4rem;
+  display: grid; gap: 0.8rem; box-shadow: 0 6px 18px rgba(51, 36, 26, 0.14);
+}
+.conta-card label { display: grid; gap: 0.3rem; font-weight: 700; font-size: 0.95rem; }
+.conta-card input {
+  padding: 0.65rem 0.8rem; border: 2px solid var(--borda); border-radius: 10px;
+  background: #fff; color: var(--tinta);
+}
+.conta-abas { display: grid; grid-template-columns: 1fr 1fr; border: 2px solid var(--folha); border-radius: 999px; overflow: hidden; }
+.conta-aba { border: 0; background: transparent; color: var(--folha); font-weight: 800; padding: 0.55rem; }
+.conta-aba.ativa { background: var(--folha); color: #fff8e7; }
+.conta-erro {
+  margin: 0; padding: 0.7rem; background: #fbe9e6; border: 1.5px solid var(--tijolo);
+  border-radius: 10px; color: var(--tijolo-escuro); font-size: 0.92rem;
+}
+.letreiro-conta { margin: 0.55rem 0 0; font-size: 0.92rem; }
+.botao-sair {
+  margin-left: 0.6rem; border: 2px solid var(--etiqueta); background: transparent;
+  color: #fff6e0; border-radius: 999px; padding: 0.15rem 0.9rem; font-weight: 800;
+}
+.botao-sair:hover { background: var(--etiqueta); color: #5c3d00; }
+.painel-lojista {
+  margin-top: 1.6rem; background: var(--papel); border: 2px dashed var(--folha);
+  border-radius: 14px; padding: 1.2rem;
+}
+.painel-lojista h2 { margin: 0 0 0.3rem; color: var(--folha); font-size: 1.15rem; }
+.painel-dica { margin: 0 0 0.9rem; color: var(--tinta-suave); font-style: italic; font-size: 0.92rem; }
+.painel-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.6rem; }
+.painel-form input {
+  padding: 0.6rem 0.75rem; border: 2px solid var(--borda); border-radius: 10px;
+  background: #fff; color: var(--tinta); min-width: 0;
+}
+.painel-lista { list-style: none; margin: 1rem 0 0; padding: 0; display: grid; gap: 0.4rem; font-size: 0.92rem; }
+.painel-lista li { display: flex; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; border-bottom: 1px dashed var(--borda); padding-bottom: 0.35rem; }
+.painel-acoes { display: inline-flex; gap: 0.4rem; }
+.painel-acoes button {
+  border: 1.5px solid var(--folha); background: var(--folha-claro); color: var(--folha);
+  border-radius: 999px; padding: 0.1rem 0.7rem; font-weight: 700; font-size: 0.85rem;
+}
+.painel-acoes button.remover { border-color: var(--tijolo); background: #fbe9e6; color: var(--tijolo); }
